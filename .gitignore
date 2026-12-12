@@ -1,0 +1,7 @@
+.DS_Store
+*.o
+/code/rufs
+/code/benchmark/simple_test
+/code/benchmark/test_case
+/code/.zip
+DISKFILE
