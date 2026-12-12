@@ -5,7 +5,7 @@ fontsize: 10pt
 
 # CS 416 Project 4 — RU File System
 
-**Authors and NetIDs** — [Your full name] (sc2639), [partner name and NetID, or indicate solo work]
+**Authors and NetIDs** — Abhi Challa (sc2639)
 
 ## Implementation
 
@@ -20,7 +20,7 @@ Allocation scans the appropriate bitmap for a free slot. Inode updates read the 
 | `simple_test` | Passed | 0.01 s | 23 | 90 |
 | `test_case` | Passed | 0.01 s | 23 | 90 |
 
-Each benchmark ran on a separate freshly formatted, single-threaded FUSE mount on iLab. Elapsed wall-clock time was measured with `/usr/bin/time` and excludes setup and mounting. The data block count comes from the on-disk allocation bitmap after each run. The total includes 67 reserved metadata blocks: one superblock, two bitmap blocks, and 64 inode-table blocks. A separate check verified directory listing and persistence after remount, plus a read and overwrite spanning a block boundary at an unaligned offset.
+Each benchmark ran on a separate freshly formatted, single-threaded FUSE mount on iLab. Elapsed wall-clock time was measured with `/usr/bin/time` and excludes setup and mounting. The data block count comes from the on-disk allocation bitmap after each run. The total includes 67 reserved metadata blocks: one superblock, two bitmap blocks, and 64 inode-table blocks. After remounting, the verification script compared all 65,536 bytes against the expected pattern and counted 100 subdirectories. It then overwrote seven bytes at offset 4,093 and wrote a separate file starting at offset 8,195. After a second remount, it checked the overwritten file and the zero-filled gap in the second file.
 
 ## Build and run
 
@@ -30,10 +30,7 @@ On a FUSE-enabled iLab host, run `make` in the directory containing the submitte
 
 Unaligned writes require preserving the bytes outside the write range. RUFS handles this by reading an existing block before changing part of it and by zero-initializing newly allocated blocks. The optional deletion handlers are stubs that report success without removing entries, so repeating the benchmark on the same disk image can encounter existing files and directories. Implementing deletion would require invalidating the directory entry and releasing the inode and its data blocks. Indirect pointers are also omitted, which limits a file to 64 KiB.
 
-[Add any other difficulties you encountered or unresolved issues, including the likely cause and how you would address them.]
-
 ## Collaboration and references
 
 - Rutgers CS 416 Project 4 handout and starter code. Used for the filesystem requirements, FUSE callback interfaces, block driver, and benchmark workloads.
-- OpenAI ChatGPT (Codex). Used to review the implementation against the handout, run and summarize verification tests, and draft this report.
-- [List any additional people and resources you consulted and describe how each contributed, or remove this line if none apply.]
+- OpenAI ChatGPT (Codex). Used to review the implementation against the handout, implement file reads and writes, run and summarize verification tests, and draft this report.

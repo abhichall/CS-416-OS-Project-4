@@ -599,31 +599,116 @@ static int rufs_open(const char *path, struct fuse_file_info *fi)
 	return status < 0 ? status : (inode.type == S_IFREG ? 0 : -EISDIR);
 }
 
+static int load_file(const char *path, off_t offset, struct inode *inode)
+{
+	if (offset < 0)
+		return -EINVAL;
+	int status = get_node_by_path(path, ROOT_INO, inode);
+	if (status < 0)
+		return status;
+	if (inode->type != S_IFREG)
+		return -EISDIR;
+	return inode->size > DIRECT_POINTERS * BLOCK_SIZE ? -EIO : 0;
+}
+
 static int rufs_read(const char *path, char *buffer, size_t size, off_t offset, struct fuse_file_info *fi)
 {
+	struct inode inode;
+	int status = load_file(path, offset, &inode);
+	if (status < 0)
+		return status;
+	if (offset >= inode.size)
+		return 0;
+	if (size > inode.size - offset)
+		size = inode.size - offset;
 
-	// Step 1: You could call get_node_by_path() to get inode from path
+	size_t done = 0;
+	while (done < size)
+	{
+		int number = inode.direct_ptr[offset / BLOCK_SIZE];
+		size_t start = offset % BLOCK_SIZE;
+		size_t count = BLOCK_SIZE - start;
+		if (count > size - done)
+			count = size - done;
 
-	// Step 2: Based on size and offset, read its data blocks from disk
-
-	// Step 3: copy the correct amount of data from offset to buffer
-
-	// Note: this function should return the amount of bytes you copied to buffer
-	return 0;
+		if (!number)
+			memset(buffer + done, 0, count);
+		else
+		{
+			char block[BLOCK_SIZE];
+			status = read_block(number, block);
+			if (status < 0)
+				return done ? (int)done : status;
+			memcpy(buffer + done, block + start, count);
+		}
+		done += count;
+		offset += count;
+	}
+	return done;
 }
 
 static int rufs_write(const char *path, const char *buffer, size_t size, off_t offset, struct fuse_file_info *fi)
 {
-	// Step 1: You could call get_node_by_path() to get inode from path
+	struct inode inode;
+	int status = load_file(path, offset, &inode);
+	if (status < 0 || !size)
+		return status;
+	if (offset >= DIRECT_POINTERS * BLOCK_SIZE || size > DIRECT_POINTERS * BLOCK_SIZE - offset)
+		return -EFBIG;
 
-	// Step 2: Based on size and offset, read its data blocks from disk
+	size_t done = 0;
+	while (done < size)
+	{
+		int *ptr = &inode.direct_ptr[offset / BLOCK_SIZE];
+		int number = *ptr;
+		size_t start = offset % BLOCK_SIZE;
+		size_t count = BLOCK_SIZE - start;
+		if (count > size - done)
+			count = size - done;
 
-	// Step 3: Write the correct amount of data from offset to disk
+		char block[BLOCK_SIZE] = {0};
+		if (!number)
+		{
+			number = get_avail_blkno();
+			if (number < 0)
+				return done ? (int)done : number;
+		}
+		else if (count != BLOCK_SIZE)
+		{
+			status = read_block(number, block);
+			if (status < 0)
+				return done ? (int)done : status;
+		}
 
-	// Step 4: Update the inode info and write it to disk
+		memcpy(block + start, buffer + done, count);
+		status = write_block(number, block);
+		if (status < 0)
+		{
+			if (!*ptr)
+				release_blkno(number);
+			return done ? (int)done : status;
+		}
 
-	// Note: this function should return the amount of bytes you write to disk
-	return size;
+		// Persist each completed block before reporting a partial write.
+		int allocated = !*ptr;
+		*ptr = number;
+		if (allocated)
+			inode.vstat.st_blocks += BLOCK_SIZE / 512;
+		offset += count;
+		if (offset > inode.size)
+			inode.size = offset;
+		inode.vstat.st_size = inode.size;
+		inode.vstat.st_mtime = inode.vstat.st_ctime = time(NULL);
+		status = writei(inode.ino, &inode);
+		if (status < 0)
+		{
+			if (allocated)
+				release_blkno(number);
+			return done ? (int)done : status;
+		}
+		done += count;
+	}
+	return done;
 }
 
 static int rufs_unlink(const char *path)
